@@ -221,3 +221,25 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==============================================================================
+# Inception-of-Context (IoC) — Local Models, Vector DB & Runtime State
+# (Chapter VIII: Never commit LLM weights, embedding caches, or ChromaDB data!)
+# ==============================================================================
+en.subject.pdf
+.chroma/
+**/.chroma/
+chroma_data/
+ollama_data/
+models/
+models_cache/
+*.gguf
+*.bin
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.ioc.tmp
+.ioc_snapshots/
+.workspace_runtime/
+
