@@ -1,0 +1,60 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ioc-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
+      OLLAMA_MAX_LOADED_MODELS: ${MAX_LOADED_MODELS:-1}
+      OLLAMA_NUM_THREAD: ${OLLAMA_NUM_THREAD:-10}
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - ioc_net
+
+  architect:
+    build:
+      context: ..
+      dockerfile: p1/Dockerfile
+    container_name: ioc-architect
+    restart: unless-stopped
+    depends_on:
+      ollama:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      IOC_STAGE: ${IOC_STAGE:-p3}
+      IOC_TARGET_DIR: /workspace
+      IOC_CHROMA_DIR: /data/chroma
+      IOC_OLLAMA_URL: http://ollama:11434
+      IOC_ASK_MODEL: ${ASK_MODEL:-qwen2.5:3b}
+      IOC_CODE_MODEL: ${CODE_MODEL:-qwen2.5-coder:3b}
+      IOC_EMBED_MODEL: all-MiniLM-L6-v2
+      IOC_OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-4096}
+      IOC_WATCH_POLLING: ${IOC_WATCH_POLLING:-1}
+      ANONYMIZED_TELEMETRY: "FALSE"
+      CHROMA_TELEMETRY: "FALSE"
+    volumes:
+      - ../.workspace_runtime:/workspace
+      - chroma_data:/data/chroma
+      - ../p1:/app/p1:ro
+      - ../p2:/app/p2:ro
+      - ../p3:/app/p3:ro
+    networks:
+      - ioc_net
+
+volumes:
+  ollama_data:
+  chroma_data:
+
+networks:
+  ioc_net:
+    driver: bridge

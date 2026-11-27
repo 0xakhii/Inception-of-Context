@@ -1,0 +1,4 @@
+project_name: notes-demo
+language: python
+validation_command: "python -m py_compile {files} && python -m unittest discover -s tests -p 'test_*.py'"
+timeout_seconds: 30
