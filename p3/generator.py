@@ -19,12 +19,12 @@ _MAX_CONTEXT_CHARS = 9500
 _SYSTEM_PROMPT = """You are a precise local code-modification engine.
 Return ONLY valid JSON matching this exact schema:
 {
-  "summary": "Add add_numbers helper to math_utils.py",
+  "summary": "[ACTION]: concise summary of the changes made, in imperative tense, max 20 words]",
   "files": [
     {
-      "path": "math_utils.py",
+      "path": "[FILE_PATH]",
       "op": "modify",
-      "content": "def add_numbers(a: int, b: int) -> int:\\n    return a + b\\n"
+      "content": "[NEW FILE CONTENTS OR MODIFIED CONTENTS]"
     }
   ]
 }
