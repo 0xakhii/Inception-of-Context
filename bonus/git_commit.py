@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import json
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -283,26 +284,95 @@ class GitAutoCommitter:
         return proc.returncode == 0
 
     def _ensure_gitignore(self) -> None:
-        """Make sure ``.gitignore`` ignores every path in :data:`_IGNORE_PATHS`."""
+        """Ensure the repository's ``.gitignore`` (or a new one) ignores ``_IGNORE_PATHS``.
+
+        The repo root ``.gitignore`` gets the missing patterns appended when it
+        exists and is created when it does not. We additionally mirror the same
+        rules into ``.git/info/exclude`` so the paths stay out of git even if a
+        user later commits or overwrites their own ``.gitignore``.
+        """
         gitignore = self.target_root / ".gitignore"
         existing = ""
         if gitignore.is_file():
             try:
                 existing = gitignore.read_text(encoding="utf-8", errors="replace")
             except OSError:
-                return
+                existing = ""
 
         present = {line.strip() for line in existing.splitlines() if line.strip()}
         missing = [pattern for pattern in _IGNORE_PATHS if pattern not in present]
-        if not missing:
-            return
+        if missing:
+            addition = "\n".join(missing) + "\n"
+            if existing and not existing.endswith("\n"):
+                addition = "\n" + addition
+            try:
+                gitignore.write_text(existing + addition, encoding="utf-8")
+            except OSError:
+                # Non-fatal: fall back to .git/info/exclude below.
+                pass
 
-        addition = "\n".join(missing) + "\n"
-        if existing and not existing.endswith("\n"):
-            addition = "\n" + addition
+        # Mirror into .git/info/exclude as a second line of defence.
         try:
-            gitignore.write_text(existing + addition, encoding="utf-8")
+            git_dir = self._git("rev-parse", "--git-dir")
+            if git_dir.returncode == 0:
+                git_dir_path = (git_dir.stdout or "").strip()
+                if git_dir_path:
+                    if not Path(git_dir_path).is_absolute():
+                        git_dir_path = str((self.target_root / git_dir_path).resolve())
+                    exclude = Path(git_dir_path) / "info" / "exclude"
+                    exclude.parent.mkdir(parents=True, exist_ok=True)
+                    exclude_text = ""
+                    if exclude.is_file():
+                        try:
+                            exclude_text = exclude.read_text(encoding="utf-8", errors="replace")
+                        except OSError:
+                            exclude_text = ""
+                    exclude_present = {
+                        line.strip() for line in exclude_text.splitlines() if line.strip()
+                    }
+                    exclude_missing = [p for p in _IGNORE_PATHS if p not in exclude_present]
+                    if exclude_missing:
+                        excl_addition = "\n".join(exclude_missing) + "\n"
+                        if exclude_text and not exclude_text.endswith("\n"):
+                            excl_addition = "\n" + excl_addition
+                        exclude.write_text(exclude_text + excl_addition, encoding="utf-8")
         except OSError:
+            # Non-fatal: best effort only.
+            pass
+
+    def _ensure_local_excludes(self) -> None:
+        """Ensure temp/snapshot paths are ignored WITHOUT touching the repo's tracked files.
+
+        Writing a ``.gitignore`` into the workspace would add a new tracked file
+        to the very commit we are making (and pollute ``files_changed``/numstat).
+        Instead, append the patterns to the repository-local ``.git/info/exclude``,
+        which is not tracked and never appears in a commit.
+        """
+        try:
+            gitdir = self._git("rev-parse", "--git-dir")
+            if gitdir.returncode != 0:
+                return
+            git_dir_path = Path((gitdir.stdout or "").strip())
+            if not git_dir_path.is_absolute():
+                git_dir_path = (self.target_root / git_dir_path).resolve()
+            exclude = git_dir_path / "info" / "exclude"
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            existing = ""
+            if exclude.is_file():
+                try:
+                    existing = exclude.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    existing = ""
+            present = {line.strip() for line in existing.splitlines() if line.strip()}
+            missing = [p for p in _IGNORE_PATHS if p not in present]
+            if not missing:
+                return
+            addition = "\n".join(missing) + "\n"
+            if existing and not existing.endswith("\n"):
+                addition = "\n" + addition
+            exclude.write_text(existing + addition, encoding="utf-8")
+        except OSError:
+            # Non-fatal: if we cannot write excludes, simply do not add them.
             pass
 
     def ensure_repo(self) -> bool:
@@ -326,7 +396,7 @@ class GitAutoCommitter:
                 if self._git("rev-parse", "--is-inside-work-tree").returncode != 0:
                     return False
 
-            self._ensure_gitignore()
+            self._ensure_local_excludes()
             if not was_inside_repo:
                 self.created_repository = True
             return True
@@ -423,6 +493,17 @@ class GitAutoCommitter:
         text = raw.strip()
         if not text:
             return ""
+
+        # If the model emitted JSON (e.g. echoed its patch envelope), do NOT use
+        # it as a commit message -- it leaks the whole patch into git history.
+        # Fall back to the patch summary instead.
+        stripped = text.lstrip("﻿")
+        if stripped.startswith("{") or stripped.startswith("["):
+            try:
+                json.loads(stripped)
+                return ""
+            except (ValueError, TypeError):
+                pass
 
         # Drop outer code fences and a leading "commit message:" style prefix.
         text = text.strip("`")
