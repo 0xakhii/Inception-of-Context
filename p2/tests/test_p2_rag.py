@@ -154,3 +154,57 @@ def test_p2_api_context_and_ask_truthfulness(tmp_path: Path) -> None:
         assert "NoteService.search" in payload["answer"]
         assert len(payload["sources"]) == 5
         assert "[VERIFIED INDEX FACTS]" in fake_llm.calls[0]["messages"][1]["content"]
+
+
+@pytest.mark.parametrize(
+    "query, hallucinated",
+    [
+        ("what functions exist in notes/service.py?", "NoteService has fake_xyz and NopeThing."),
+        ("what classes exist in notes/service.py?", "The class NoteService also contains Phantom."),
+        ("what functions exist in main.py?", "In main.py, the functions are greet, farewell, main, and magic_fake()."),
+        ("what functions exist in notes/nope.py?", "fake_xyz and NopeThing are in notes/nope.py."),
+        ("is there a function called fake_xyz?", "Yes, fake_xyz is defined in notes/service.py."),
+    ],
+)
+def test_ask_never_returns_invented_symbols(tmp_path: Path, query: str, hallucinated: str) -> None:
+    """Any inventory/existence answer must be replaced by verified index facts."""
+    _, _, store = _setup_demo_store(tmp_path)
+    app = create_p2_app(
+        stage="p2",
+        target_dir=tmp_path / "workspace",
+        chroma_dir=tmp_path / "chroma",
+        watch=False,
+        ollama_client=_FakeLocalOllama(hallucinated),  # type: ignore[arg-type]
+    )
+    with TestClient(app) as client:
+        resp = client.post("/ask", json={"query": query, "k": 5})
+        assert resp.status_code == 200
+        answer = resp.json()["answer"]
+        # The invented name may only appear inside a denial ("no such symbol"), never
+        # as an assertion that it exists.
+        for token in ("fake_xyz", "NopeThing", "Phantom", "magic_fake"):
+            if token in answer:
+                assert "no" in answer.lower(), f"hallucinated {token!r} asserted as present: {answer!r}"
+
+
+def test_ask_keeps_correct_inventory_answer_unchanged(tmp_path: Path) -> None:
+    """A truthful answer that names only real symbols must not be replaced."""
+    _, _, store = _setup_demo_store(tmp_path)
+    truthful = (
+        "NoteService defines __init__, create, find, search, by_tag, and remove methods."
+    )
+    app = create_p2_app(
+        stage="p2",
+        target_dir=tmp_path / "workspace",
+        chroma_dir=tmp_path / "chroma",
+        watch=False,
+        ollama_client=_FakeLocalOllama(truthful),  # type: ignore[arg-type]
+    )
+    with TestClient(app) as client:
+        resp = client.post("/ask", json={"query": "what functions exist in notes/service.py?", "k": 5})
+        assert resp.status_code == 200
+        answer = resp.json()["answer"]
+        # No invented names, and the real symbols are still named.
+        assert "NoteService" in answer
+        assert "magic_fake" not in answer
+        assert "fake_xyz" not in answer

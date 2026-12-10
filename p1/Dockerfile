@@ -27,6 +27,7 @@ RUN mkdir -p /workspace /data/chroma
 COPY p1 /app/p1
 COPY p2 /app/p2
 COPY p3 /app/p3
+COPY bonus /app/bonus
 RUN chmod +x /app/p3/entrypoint.sh
 
 EXPOSE 8000

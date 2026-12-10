@@ -203,13 +203,15 @@ def attach_p1_routes(
     @app.get("/chunks")
     def get_chunks(
         offset: int = Query(0, ge=0),
-        limit: int = Query(50, ge=1, le=200),
+        # Widen the HTTP constraint and clamp in the handler so out-of-range requests are
+        # served sensibly (capped at the page size) instead of failing with a 422.
+        limit: int = Query(50, ge=1, le=10_000),
         file: str | None = Query(None),
         q: str | None = Query(None),
     ) -> dict[str, Any]:
         return runtime.store.list_chunks(
             offset=offset,
-            limit=limit,
+            limit=min(limit, 200),
             file_path=file or None,
             query_filter=q or None,
         )

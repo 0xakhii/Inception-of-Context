@@ -4,13 +4,14 @@ A **100% local, zero-cloud AI-Native Engineering assistant** running in isolated
 
 ## Architecture & Repository Layout
 
-Following Chapters IV and VIII, all project source and configuration live inside `p1/`, `p2/`, and `p3/` alongside this `README.md`, `Makefile`, and `.gitignore`:
+Following Chapters IV and VIII, all mandatory source and configuration live inside `p1/`, `p2/`, and `p3/`, with optional bonus extensions in `bonus/`, alongside this `README.md`, `Makefile`, and `.gitignore`:
 
 ```text
 .
 ├── p1/          # Part 1: Logical AST/config chunker, offline embeddings, ChromaDB & watcher
 ├── p2/          # Part 2: FastAPI Architect server, hybrid Dense+BM25 RAG & symbol pre-resolver
 ├── p3/          # Part 3: Docker Compose stack, JSON patch generator, 6 sanity checks & rollback loop
+├── bonus/       # Bonus: Manual re-index, dry-run diffs, auto Git commit, Docker crash-watcher & SSE progress
 ├── Makefile     # Peer-friendly entry points to build, run, pull models & test
 └── README.md    # Living project guide and file-by-file documentation
 ```
@@ -65,7 +66,7 @@ This section is updated after every task so every file in the repository is docu
 
 | File | Role & Behavior |
 |---|---|
-| `Makefile` | Peer-ready entry points (`up`, `p1`, `p2`, `p3`, `pull-models`, `reset-demo`, `down`, `ps`, `logs`, `test`, `clean`, `fclean`) propagating `ASK_MODEL`, `CODE_MODEL`, `MAX_LOADED_MODELS`, `OLLAMA_NUM_THREAD`, and `PORT`. |
+| `Makefile` | Peer-ready entry points (`up`, `p1`, `p2`, `p3`, `bonus`, `bonus-down`, `bonus-logs`, `pull-models`, `reset-demo`, `down`, `ps`, `logs`, `test`, `clean`, `fclean`) propagating `ASK_MODEL`, `CODE_MODEL`, `MAX_LOADED_MODELS`, `OLLAMA_NUM_THREAD`, and `PORT`. |
 | `.gitignore` | Blocks LLM weights (`*.gguf`, `*.onnx`, `*.bin`, `*.safetensors`, `*.pt`), ChromaDB folders (`.chroma/`, `chroma_data/`), temp files (`*.ioc.tmp`, `.ioc_snapshots/`), `.workspace_runtime/`, and `en.subject.pdf` from ever entering Git. |
 | `README.md` | Living project manual documenting architecture, commands, and every repository file. |
 
@@ -73,10 +74,10 @@ This section is updated after every task so every file in the repository is docu
 
 | File | Role & Behavior |
 |---|---|
-| `p1/requirements.txt` | Pinned CPU-only Python dependencies (`chromadb`, `onnxruntime`, `fastapi`, `uvicorn`, `watchdog`, `rank-bm25`, `httpx`, `pyyaml`, `pydantic`, `pytest`) avoiding unnecessary CUDA/PyTorch bloat. |
-| `p1/Dockerfile` | Builds the `architect` image on `python:3.12-slim`, disables Chroma telemetry, pre-downloads and verifies `all-MiniLM-L6-v2` (`ONNXMiniLM_L6_V2`, 384-dim) at build time, and sets `HF_HUB_OFFLINE=1` for 100% offline runtime inference. |
+| `p1/requirements.txt` | Pinned CPU-only Python dependencies (`chromadb`, `onnxruntime`, `fastapi`, `uvicorn`, `watchdog`, `rank-bm25`, `httpx`, `pyyaml`, `pydantic`, `pytest`, `docker`) avoiding unnecessary CUDA/PyTorch bloat. |
+| `p1/Dockerfile` | Builds the `architect` image on `python:3.12-slim`, disables Chroma telemetry, pre-downloads and verifies `all-MiniLM-L6-v2` (`ONNXMiniLM_L6_V2`, 384-dim) at build time, copies `p1/`, `p2/`, `p3/`, and `bonus/`, and sets `HF_HUB_OFFLINE=1` for 100% offline runtime inference. |
 | `p3/docker-compose.yml` | Runs `ollama` (`ollama/ollama:latest` with `ollama_data` volume) and `architect` (`chroma_data` volume mounted at `/data/chroma` outside `/workspace` to avoid watcher self-triggering) on isolated bridge network `ioc_net`. |
-| `p3/entrypoint.sh` | Container entrypoint dispatching cleanly by `IOC_STAGE` (`p1`, `p2`, `p3`) with a bootstrap `/status` fallback during early setup. |
+| `p3/entrypoint.sh` | Container entrypoint dispatching cleanly by `IOC_STAGE` (`p1`, `p2`, `p3`, or `bonus`) with a bootstrap `/status` fallback during early setup. |
 
 ### Target Demo Seed Application (Task 0.3)
 
@@ -84,7 +85,7 @@ This section is updated after every task so every file in the repository is docu
 |---|---|
 | `p1/demo_seed/ioc.config.yml` | Configures Part 3 validation (`python -m py_compile {files} && python -m unittest discover -s tests -p 'test_*.py'`, 30s timeout). |
 | `p1/demo_seed/README.md` | Three-section Markdown overview exercising heading-based Markdown chunking. |
-| `p1/demo_seed/main.py` | CLI entry point with `greet()`, `farewell()`, and `main()` importing `NoteService` and `cli` helpers. |
+| `p1/demo_seed/main.py` | CLI entry point with `greet()`, `farewell()`, `quote()`, `additional_message()`, and `main()` importing `NoteService` and `cli` helpers. |
 | `p1/demo_seed/notes/__init__.py` | Exports `Note`, `Storage`, and `NoteService`. |
 | `p1/demo_seed/notes/storage.py` | `@dataclass` `Note` (tests decorator-inclusive AST line ranges) and in-memory `Storage` CRUD class. |
 | `p1/demo_seed/notes/service.py` | `NoteService` class with six methods (`__init__`, `create`, `find`, `search`, `by_tag`, `remove`) for AST method chunking and cross-file patch targets. |
@@ -188,3 +189,65 @@ curl -s -X POST http://localhost:8000/patch \
   -H 'Content-Type: application/json' \
   -d '{"intent":"add a function whisper(name: str) -> str in main.py that returns greet(name) in lowercase","k":5,"max_attempts":3}' | jq
 ```
+
+### Bonus Part (`bonus/`)
+
+The Bonus stack layers five local-only developer experience and autonomous operations features on top of `p1`, `p2`, and `p3` using a single shared ChromaDB `PersistentClient` and local `Ollama`:
+
+1. **Manual Re-Index (`POST /reindex`)** — Triggers an on-demand full workspace sync, refreshes the watcher baseline, broadcasts a `synced` SSE event, and returns exact added/updated/relocated/deleted/unchanged chunk counts.
+2. **Dry-Run Unified Diff Mode (`POST /patch/dry-run` & `dry_run=true`)** — Runs patch generation and all 6 sanity checks, then computes colorizable unified diffs (`difflib.unified_diff`) with addition/deletion counts without touching a single byte on disk.
+3. **Auto Git Commit with LLM Message (`auto_commit=true`)** — Initializes a local workspace Git repo if needed, generates a concise conventional commit message via local `Ollama`, and commits validated patches automatically.
+4. **Docker SDK Crash-Watcher (`DockerCrashWatcher`)** — Tails logs from a target container (`ioc-demo-target` via read-only `/var/run/docker.sock`) for Python tracebacks/exceptions, debounces triggers, and launches the autonomous patch loop to self-heal crashes.
+5. **Richer SSE & Diff Dashboard (`GET /patch/events`)** — Streams real-time patch-loop stage progress (`started`, `generating`, `sanity_check`, `applying`, `validating`, `committing`, `committed`/`rolled_back`) alongside unified diff previews, manual re-index, auto-commit toggle, and Docker watcher controls.
+
+| File | Role & Behavior |
+|---|---|
+| `bonus/__init__.py` | Package marker for the Bonus extensions (`p1 <- p2 <- p3 <- bonus`). |
+| `bonus/docker-compose.yml` | Extended Compose stack running `ollama`, `demo-target` (`ioc-demo-target`), and `architect` (`IOC_STAGE=bonus`, `IOC_WATCH_CONTAINER=ioc-demo-target`, read-only Docker socket mount). |
+| `bonus/schemas.py` | Pydantic v2 models (`ReindexResponse`, `FileDiffItem`, `DryRunRequest`, `DryRunResponse`, `GitCommitResult`, `BonusPatchRequest`, `BonusPatchResponse`, `DockerWatcherStatus`). |
+| `bonus/diff_utils.py` | Side-effect-free `compute_patch_diffs()` generating unified diffs and line addition/deletion counts for create, modify, and delete operations. |
+| `bonus/git_commit.py` | `GitAutoCommitter` initializing the runtime workspace repo if needed, drafting a conventional commit message with local `Ollama` (with deterministic fallback), and committing touched files. |
+| `bonus/docker_watcher.py` | `DockerCrashWatcher` monitoring target container logs via the Docker SDK with cooldown debouncing and graceful degradation when Docker is unavailable. |
+| `bonus/patch_events.py` | Thread-safe `PatchEventHub` fanning out live patch-loop stage transitions over SSE. |
+| `bonus/app.py` | `create_bonus_app` & `attach_bonus_routes` mounting `p1`, `p2`, `p3`, and all bonus HTTP/SSE endpoints on one shared runtime. |
+| `bonus/demo_target.py` | Periodic runner executing `/workspace/main.py` inside `ioc-demo-target` and logging output/tracebacks for crash-watcher demos. |
+| `bonus/tests/__init__.py` | Bonus test package marker. |
+| `bonus/tests/test_bonus.py` | Automated pytest coverage for `/reindex`, `/patch/dry-run`, `/patch/bonus` + `auto_commit`, `PatchEventHub` SSE events, and `DockerCrashWatcher`. |
+
+#### Bonus Usage & Endpoints
+
+```bash
+# Start the Bonus stack (ollama + demo-target + architect in IOC_STAGE=bonus)
+make bonus
+
+# Follow logs or tear down the Bonus stack
+make bonus-logs
+make bonus-down
+
+# Trigger an on-demand workspace re-index
+curl -s -X POST http://localhost:8000/reindex | jq
+
+# Preview a patch as a unified diff without modifying disk
+curl -s -X POST http://localhost:8000/patch/dry-run \
+  -H 'Content-Type: application/json' \
+  -d '{"intent":"add a function whisper(name: str) -> str in main.py","k":5}' | jq
+
+# Run the bonus patch loop with auto Git commit enabled
+curl -s -X POST http://localhost:8000/patch/bonus \
+  -H 'Content-Type: application/json' \
+  -d '{"intent":"add a function whisper(name: str) -> str in main.py","k":5,"max_attempts":3,"auto_commit":true}' | jq
+
+# Inspect or control the Docker crash-watcher
+curl -s http://localhost:8000/docker/status | jq
+curl -s -X POST http://localhost:8000/docker/start | jq
+curl -s -X POST http://localhost:8000/docker/stop | jq
+curl -s -X POST http://localhost:8000/docker/simulate-crash \
+  -H 'Content-Type: application/json' \
+  -d '{"log":"Traceback (most recent call last):\n  File \"/workspace/main.py\", line 1\nNameError: name '\''x'\'' is not defined"}' | jq
+```
+
+- `POST /reindex` — Force immediate incremental workspace sync and emit a `synced` SSE event.
+- `POST /patch/dry-run` — Generate, sanity-check, and return unified diffs with zero disk writes.
+- `POST /patch/bonus` — Full patch loop with optional `dry_run`, `auto_commit`, unified diffs, and live SSE progress.
+- `GET /patch/events` — Live Server-Sent Events (`text/event-stream`) stream of patch-loop stage progress.
+- `GET /docker/status`, `POST /docker/start`, `POST /docker/stop`, `POST /docker/simulate-crash` — Docker crash-watcher status, lifecycle controls, and crash simulation.

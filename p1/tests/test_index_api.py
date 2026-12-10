@@ -62,3 +62,24 @@ def test_p1_api_endpoints_and_security(tmp_path: Path) -> None:
         page = client.get("/chunks", params={"offset": 0, "limit": 5, "file": "notes/service.py"}).json()
         assert page["total"] == 8
         assert len(page["items"]) == 5
+
+        # Out-of-range page sizes are clamped to the page size, not rejected with a 422.
+        clamped = client.get("/chunks", params={"limit": 2000})
+        assert clamped.status_code == 200
+        body = clamped.json()
+        # 38 chunks exist total, so the clamp yields everything available.
+        assert len(body["items"]) == 38
+        assert body["total"] == 38
+        assert body["limit"] == 200
+
+        # A large but valid page is still clamped to the page size, not a 422.
+        huge = client.get("/chunks", params={"limit": 5000}).json()
+        assert huge["limit"] == 200
+        assert len(huge["items"]) == 38
+
+        exact_limit = client.get("/chunks", params={"limit": 200}).json()
+        assert len(exact_limit["items"]) == 38
+
+        # Boundary values still behave.
+        zero_page = client.get("/chunks", params={"offset": 0, "limit": 3}).json()
+        assert len(zero_page["items"]) == 3

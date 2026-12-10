@@ -61,14 +61,35 @@ def _fallback_result(
     files: Optional[list[str]] = None,
     error: str = "",
 ) -> Any:
-    """Minimal stand-in used only when ``bonus.schemas`` cannot be imported."""
-    return GitCommitResult(
-        committed=committed,
-        hash=hash,
-        message=message,
-        files=list(files or []),
-        error=error,
-    )
+    """Last-resort result when ``bonus.schemas`` is missing or unbuildable."""
+    payload: dict[str, Any] = {
+        "committed": committed,
+        "commit_hash": hash,
+        "short_hash": hash[:7] if hash else "",
+        "message": message,
+        "files_changed": list(files or []),
+        "additions": 0,
+        "deletions": 0,
+        "error": error or None,
+    }
+    fields = getattr(GitCommitResult, "model_fields", None)
+    if fields is not None:
+        if "hash" in fields and "commit_hash" not in fields:
+            payload["hash"] = hash
+        if "files" in fields and "files_changed" not in fields:
+            payload["files"] = list(files or [])
+    if not isinstance(GitCommitResult, type):
+        return payload
+    try:
+        return GitCommitResult(**payload)
+    except Exception:
+        construct = getattr(GitCommitResult, "model_construct", None)
+        if callable(construct):
+            try:
+                return construct(**payload)
+            except Exception:
+                pass
+        return payload
 
 
 def _load_git_commit_result() -> tuple[Any, bool]:

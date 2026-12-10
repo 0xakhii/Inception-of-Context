@@ -369,7 +369,7 @@ class IndexStore:
             items.sort(key=lambda item: (item["file_path"], item["start_line"], item["chunk_id"]))
             total = len(items)
             safe_offset = max(0, offset)
-            safe_limit = max(1, limit)
+            safe_limit = max(1, min(limit, 200))
             return {
                 "total": total,
                 "offset": safe_offset,

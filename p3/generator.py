@@ -19,7 +19,7 @@ _MAX_CONTEXT_CHARS = 9500
 _SYSTEM_PROMPT = """You are a precise local code-modification engine.
 Return ONLY valid JSON matching this exact schema:
 {
-  "summary": "[ACTION]: concise summary of the changes made, in imperative tense, max 20 words]",
+  "summary": "[ACTION]: concise summary of the changes made, in imperative tense, max 20 words",
   "files": [
     {
       "path": "[FILE_PATH]",

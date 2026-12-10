@@ -51,6 +51,10 @@
               <div class="stat-value mono" id="stat-chroma">—</div>
             </div>
             <div class="stat-box">
+              <div class="stat-label">EMBED MODEL</div>
+              <div class="stat-value mono" id="stat-embed-model">—</div>
+            </div>
+            <div class="stat-box">
               <div class="stat-label">ASK MODEL</div>
               <div class="stat-value mono" id="stat-ask-model">—</div>
             </div>
@@ -68,9 +72,41 @@
         <div class="card">
           <div class="card-header">
             <h2 class="section-title">INDEXED FILES</h2>
-            <span class="muted" id="files-summary">—</span>
+            <div class="header-actions">
+              <span class="muted" id="files-summary">—</span>
+              <span class="muted mono hidden" id="reindex-feedback"></span>
+              <button id="btn-reindex" class="btn btn-sm hidden">Full Reindex</button>
+            </div>
           </div>
           <div class="file-bars" id="overview-files"></div>
+        </div>
+
+        <div class="card hidden" id="docker-watcher-card">
+          <div class="card-header">
+            <div class="header-actions">
+              <h2 class="section-title">DOCKER CRASH WATCHER</h2>
+              <span class="badge" id="docker-status-badge">—</span>
+            </div>
+            <div class="header-actions">
+              <button id="btn-docker-start" class="btn btn-sm btn-primary">Start</button>
+              <button id="btn-docker-stop" class="btn btn-sm">Stop</button>
+            </div>
+          </div>
+          <div class="status-grid docker-grid">
+            <div class="stat-box">
+              <div class="stat-label">CONTAINER</div>
+              <div class="stat-value mono" id="docker-container">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">STATE</div>
+              <div class="stat-value mono" id="docker-state">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">TRIGGERS</div>
+              <div class="stat-value accent" id="docker-triggers">0</div>
+            </div>
+          </div>
+          <div class="docker-meta" id="docker-meta"></div>
         </div>
 
         <div class="card">
@@ -180,15 +216,36 @@
             <div class="form-actions">
               <label class="inline-label">k <input id="patch-k" class="input input-k" type="number" min="1" max="20" value="5" /></label>
               <label class="inline-label">max attempts <input id="patch-attempts" class="input input-k" type="number" min="1" max="3" value="3" /></label>
+              <label class="inline-label checkbox-label hidden" id="patch-auto-commit-wrap">
+                <input id="patch-auto-commit" type="checkbox" />
+                <span>Auto Git Commit</span>
+              </label>
+              <button id="btn-dry-run" class="btn hidden">Dry Run (diff only)</button>
               <button id="btn-run-patch" class="btn btn-primary">Run loop</button>
             </div>
           </div>
         </div>
+        <div class="card hidden" id="patch-live-status">
+          <div class="card-header">
+            <h2 class="section-title">LIVE VALIDATION STATUS</h2>
+            <span class="live-indicator" id="patch-sse-indicator">
+              <span class="dot" id="patch-sse-dot"></span>
+              <span id="patch-sse-text">Idle</span>
+            </span>
+          </div>
+          <div class="timeline" id="patch-timeline">
+            <div class="empty-msg">Waiting for patch or dry-run execution. Live validation steps stream here via SSE.</div>
+          </div>
+        </div>
         <div class="card hidden" id="patch-result-card">
           <div class="card-header">
-            <span id="patch-status-badge" class="badge"></span>
+            <div class="header-actions">
+              <span id="patch-status-badge" class="badge"></span>
+              <span id="patch-git-commit" class="git-commit-badge hidden"></span>
+            </div>
             <span class="muted mono" id="patch-meta"></span>
           </div>
+          <div id="patch-diff-view" class="diff-viewer hidden"></div>
           <pre class="json-block" id="patch-json-view"></pre>
           <div id="patch-attempts-log" class="chunk-cards"></div>
         </div>

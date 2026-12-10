@@ -23,8 +23,13 @@ case "${STAGE}" in
             exec uvicorn p3.app:create_p3_app --factory --host 0.0.0.0 --port 8000
         fi
         ;;
+    bonus)
+        if [ -f /app/bonus/app.py ]; then
+            exec uvicorn bonus.app:create_bonus_app --factory --host 0.0.0.0 --port 8000
+        fi
+        ;;
     *)
-        echo "Unknown IOC_STAGE: ${STAGE} (expected p1, p2, or p3)" >&2
+        echo "Unknown IOC_STAGE: ${STAGE} (expected p1, p2, p3, or bonus)" >&2
         exit 1
         ;;
 esac
