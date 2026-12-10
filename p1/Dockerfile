@@ -9,7 +9,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
         git \
-        nano \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
