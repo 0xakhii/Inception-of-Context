@@ -221,6 +221,7 @@ class GitAutoCommitter:
         error: str = "",
         additions: int = 0,
         deletions: int = 0,
+        created_repository: Optional[bool] = None,
     ) -> Any:
         """Build a ``GitCommitResult`` that matches the Bonus schema's real fields.
 
@@ -246,7 +247,10 @@ class GitAutoCommitter:
             if "attempted" in fields:
                 payload["attempted"] = committed or bool(error)
             if "created_repository" in fields:
-                payload["created_repository"] = bool(getattr(self, "created_repository", False))
+                if created_repository is not None:
+                    payload["created_repository"] = bool(created_repository)
+                else:
+                    payload["created_repository"] = bool(getattr(self, "created_repository", False))
             if "branch" in fields and committed:
                 branch_proc = self._git("rev-parse", "--abbrev-ref", "HEAD")
                 if branch_proc.returncode == 0:
@@ -284,95 +288,67 @@ class GitAutoCommitter:
         return proc.returncode == 0
 
     def _ensure_gitignore(self) -> None:
-        """Ensure the repository's ``.gitignore`` (or a new one) ignores ``_IGNORE_PATHS``.
+        """Ensure ``*.ioc.tmp`` and ``.ioc_snapshots/`` are ignored by the repository.
 
-        The repo root ``.gitignore`` gets the missing patterns appended when it
-        exists and is created when it does not. We additionally mirror the same
-        rules into ``.git/info/exclude`` so the paths stay out of git even if a
-        user later commits or overwrites their own ``.gitignore``.
-        """
-        gitignore = self.target_root / ".gitignore"
-        existing = ""
-        if gitignore.is_file():
-            try:
-                existing = gitignore.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                existing = ""
+        The repository-root ``.gitignore`` (created when missing) is updated, so
+        the ignore rule is visible and committed when the repo is first used. The
+        same patterns are mirrored into ``.git/info/exclude`` as a second line of
+        defence, because a user-owned ``.gitignore`` may later exclude/override
+        them without our knowledge.
 
-        present = {line.strip() for line in existing.splitlines() if line.strip()}
-        missing = [pattern for pattern in _IGNORE_PATHS if pattern not in present]
-        if missing:
-            addition = "\n".join(missing) + "\n"
-            if existing and not existing.endswith("\n"):
-                addition = "\n" + addition
-            try:
-                gitignore.write_text(existing + addition, encoding="utf-8")
-            except OSError:
-                # Non-fatal: fall back to .git/info/exclude below.
-                pass
-
-        # Mirror into .git/info/exclude as a second line of defence.
-        try:
-            git_dir = self._git("rev-parse", "--git-dir")
-            if git_dir.returncode == 0:
-                git_dir_path = (git_dir.stdout or "").strip()
-                if git_dir_path:
-                    if not Path(git_dir_path).is_absolute():
-                        git_dir_path = str((self.target_root / git_dir_path).resolve())
-                    exclude = Path(git_dir_path) / "info" / "exclude"
-                    exclude.parent.mkdir(parents=True, exist_ok=True)
-                    exclude_text = ""
-                    if exclude.is_file():
-                        try:
-                            exclude_text = exclude.read_text(encoding="utf-8", errors="replace")
-                        except OSError:
-                            exclude_text = ""
-                    exclude_present = {
-                        line.strip() for line in exclude_text.splitlines() if line.strip()
-                    }
-                    exclude_missing = [p for p in _IGNORE_PATHS if p not in exclude_present]
-                    if exclude_missing:
-                        excl_addition = "\n".join(exclude_missing) + "\n"
-                        if exclude_text and not exclude_text.endswith("\n"):
-                            excl_addition = "\n" + excl_addition
-                        exclude.write_text(exclude_text + excl_addition, encoding="utf-8")
-        except OSError:
-            # Non-fatal: best effort only.
-            pass
-
-    def _ensure_local_excludes(self) -> None:
-        """Ensure temp/snapshot paths are ignored WITHOUT touching the repo's tracked files.
-
-        Writing a ``.gitignore`` into the workspace would add a new tracked file
-        to the very commit we are making (and pollute ``files_changed``/numstat).
-        Instead, append the patterns to the repository-local ``.git/info/exclude``,
-        which is not tracked and never appears in a commit.
+        The repo-root ``.gitignore`` is a normal workspace file; it shows up in
+        ``git status``/the first commit, which is intended.
         """
         try:
-            gitdir = self._git("rev-parse", "--git-dir")
-            if gitdir.returncode != 0:
-                return
-            git_dir_path = Path((gitdir.stdout or "").strip())
-            if not git_dir_path.is_absolute():
-                git_dir_path = (self.target_root / git_dir_path).resolve()
-            exclude = git_dir_path / "info" / "exclude"
-            exclude.parent.mkdir(parents=True, exist_ok=True)
+            gitignore = self.target_root / ".gitignore"
             existing = ""
-            if exclude.is_file():
+            if gitignore.is_file():
                 try:
-                    existing = exclude.read_text(encoding="utf-8", errors="replace")
+                    existing = gitignore.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     existing = ""
+
             present = {line.strip() for line in existing.splitlines() if line.strip()}
-            missing = [p for p in _IGNORE_PATHS if p not in present]
-            if not missing:
-                return
-            addition = "\n".join(missing) + "\n"
-            if existing and not existing.endswith("\n"):
-                addition = "\n" + addition
-            exclude.write_text(existing + addition, encoding="utf-8")
+            missing = [pattern for pattern in _IGNORE_PATHS if pattern not in present]
+            if missing:
+                addition = "\n".join(missing) + "\n"
+                if existing and not existing.endswith("\n"):
+                    addition = "\n" + addition
+                try:
+                    gitignore.write_text(existing + addition, encoding="utf-8")
+                except OSError:
+                    # Non-fatal: the exclude file below still keeps the paths out.
+                    pass
+
+            try:
+                git_dir = self._git("rev-parse", "--git-dir")
+                if git_dir.returncode == 0:
+                    git_dir_path = (git_dir.stdout or "").strip()
+                    if git_dir_path:
+                        if not Path(git_dir_path).is_absolute():
+                            git_dir_path = str((self.target_root / git_dir_path).resolve())
+                        exclude = Path(git_dir_path) / "info" / "exclude"
+                        exclude.parent.mkdir(parents=True, exist_ok=True)
+                        exclude_text = ""
+                        if exclude.is_file():
+                            try:
+                                exclude_text = exclude.read_text(encoding="utf-8", errors="replace")
+                            except OSError:
+                                exclude_text = ""
+                        exclude_present = {
+                            line.strip() for line in exclude_text.splitlines() if line.strip()
+                        }
+                        exclude_missing = [p for p in _IGNORE_PATHS if p not in exclude_present]
+                        if exclude_missing:
+                            excl_addition = "\n".join(exclude_missing) + "\n"
+                            if exclude_text and not exclude_text.endswith("\n"):
+                                excl_addition = "\n" + excl_addition
+                            exclude.write_text(exclude_text + excl_addition, encoding="utf-8")
+            except OSError:
+                # Non-fatal: best effort only.
+                pass
         except OSError:
-            # Non-fatal: if we cannot write excludes, simply do not add them.
+            # Non-fatal: if we cannot write ignores, simply do not add them.
             pass
 
     def ensure_repo(self) -> bool:
@@ -396,7 +372,7 @@ class GitAutoCommitter:
                 if self._git("rev-parse", "--is-inside-work-tree").returncode != 0:
                     return False
 
-            self._ensure_local_excludes()
+            self._ensure_gitignore()
             if not was_inside_repo:
                 self.created_repository = True
             return True
@@ -494,26 +470,28 @@ class GitAutoCommitter:
         if not text:
             return ""
 
-        # If the model emitted JSON (e.g. echoed its patch envelope), do NOT use
-        # it as a commit message -- it leaks the whole patch into git history.
-        # Fall back to the patch summary instead.
-        stripped = text.lstrip("﻿")
-        if stripped.startswith("{") or stripped.startswith("["):
-            try:
-                json.loads(stripped)
-                return ""
-            except (ValueError, TypeError):
-                pass
-
-        # Drop outer code fences and a leading "commit message:" style prefix.
+        # Drop outer code fences and a leading "commit message:"/"Here:"-style
+        # prefix BEFORE deciding, so a fenced or prose-wrapped JSON blob is
+        # still recognised as JSON rather than leaking into the commit message.
         text = text.strip("`")
         text = text.strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[1] if "\n" in text else ""
         text = text.strip()
-        text = re.sub(r"(?i)^(commit\s*message|message)\s*:\s*", "", text)
+        text = re.sub(r"(?i)^(commit\s*message|message|here|answer|output)\s*:\s*", "", text)
+        text = text.strip()
         if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
             text = text[1:-1].strip()
+
+        # If what remains is JSON (e.g. the model echoed its patch envelope),
+        # do NOT use it as a commit message -- it leaks the whole patch into
+        # git history. Fall back to the patch summary instead.
+        if text.startswith("{") or text.startswith("["):
+            try:
+                json.loads(text)
+                return ""
+            except (ValueError, TypeError):
+                pass
 
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         if not lines:
@@ -599,9 +577,12 @@ class GitAutoCommitter:
             )
 
         try:
+            # Did this call create the repository (so the result can report it
+            # accurately per-call rather than sticky-true after the first commit)?
+            repo_existed = self._is_git_repo()
             if not self.ensure_repo():
                 reason = self._diagnose_repo() or self.last_error or "git repository unavailable"
-                return self._result(committed=False, error=f"unable to initialize/access git repository at {root}: {reason}")
+                return self._result(committed=False, error=f"unable to initialize/access git repository at {root}: {reason}", created_repository=not repo_existed)
 
             message = self.generate_message(patch)
 
@@ -675,6 +656,7 @@ class GitAutoCommitter:
                 files=touched,
                 additions=additions,
                 deletions=deletions,
+                created_repository=not repo_existed,
             )
         except Exception as exc:  # never let commit_patch raise
             return self._result(
