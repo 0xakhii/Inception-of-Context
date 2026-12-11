@@ -319,3 +319,123 @@ body {
 .badge.ok { background: rgba(63, 185, 80, 0.16); color: var(--green); border: 1px solid var(--green); }
 .badge.fail { background: rgba(248, 81, 73, 0.16); color: var(--red); border: 1px solid var(--red); }
 .empty-msg { padding: 14px; color: var(--muted); font-size: 13px; }
+
+
+/* ---------------- Bonus stack UI ---------------- */
+.header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill-stage.bonus { color: var(--green); border-color: rgba(63, 185, 80, 0.5); background: rgba(63, 185, 80, 0.1); }
+.badge.warn { background: rgba(210, 153, 34, 0.16); color: var(--amber); border: 1px solid var(--amber); }
+
+.docker-grid { margin-bottom: 10px; }
+.docker-meta { display: flex; flex-direction: column; gap: 8px; }
+.docker-meta-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.docker-meta-row span {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.docker-error {
+  background: rgba(248, 81, 73, 0.1);
+  border: 1px solid rgba(248, 81, 73, 0.4);
+  color: var(--red);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  word-break: break-word;
+}
+.docker-log {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #c9d1d9;
+}
+
+.checkbox-label {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+.checkbox-label input { accent-color: var(--accent); margin: 0; }
+
+.timeline { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
+.timeline-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.timeline-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.timeline-stage {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.timeline-stage.ok { color: var(--green); border-color: rgba(63, 185, 80, 0.5); background: rgba(63, 185, 80, 0.1); }
+.timeline-stage.fail { color: var(--red); border-color: rgba(248, 81, 73, 0.5); background: rgba(248, 81, 73, 0.1); }
+.timeline-msg { font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.git-commit-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  max-width: 520px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-commit-badge.ok { color: var(--green); border-color: var(--green); background: rgba(63, 185, 80, 0.1); }
+.git-commit-badge.fail { color: var(--red); border-color: var(--red); background: rgba(248, 81, 73, 0.1); }
+
+.diff-viewer {
+  margin-bottom: 12px;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.diff-summary {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.diff-stat-add { color: var(--green); }
+.diff-stat-del { color: var(--red); }
+.diff-body { max-height: 420px; overflow: auto; font-family: var(--mono); font-size: 12px; padding: 4px 0; }
+.diff-line { white-space: pre; padding: 0 12px; }
+.diff-file { color: var(--text); font-weight: 700; background: rgba(88, 166, 255, 0.08); margin-top: 4px; }
+.diff-meta { color: var(--muted); }
+.diff-hunk { color: var(--accent); background: rgba(88, 166, 255, 0.06); }
+.diff-add { color: #aff5b4; background: rgba(46, 160, 67, 0.15); }
+.diff-del { color: #ffdcd7; background: rgba(248, 81, 73, 0.15); }
+.diff-ctx { color: #c9d1d9; }

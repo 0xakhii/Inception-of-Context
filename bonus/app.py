@@ -214,6 +214,15 @@ def _call_method(obj: Any, method_name: str, *args: Any, **kwargs: Any) -> Any:
         return {"error": f"{method_name} failed: {exc}"}
 
 
+_HUB_STAGE_MAP: dict[str, str] = {
+    "generated": "sanity_check",
+    "dry_run_failed": "dry_run",
+    "dry_run_refused": "dry_run",
+    "commit": "committing",
+    "commit_failed": "committing",
+}
+
+
 def _publish_payload(hub: Any, payload: Mapping[str, Any]) -> bool:
     """Publish ``payload`` to an event hub using whichever signature it exposes.
 
@@ -241,8 +250,11 @@ def _publish_payload(hub: Any, payload: Mapping[str, Any]) -> bool:
 
     # Bonus PatchEventHub: stage + intent (+ optional attempt/ok/message/extra).
     if any(p.name == "stage" for p in params) and any(p.name == "intent" for p in params):
+        # PatchEventHub only accepts a closed stage vocabulary; map the extra
+        # stage names emitted by this module so events are not silently dropped.
+        hub_stage = _HUB_STAGE_MAP.get(stage, stage)
         kwargs: dict[str, Any] = {
-            "stage": stage,
+            "stage": hub_stage,
             "intent": intent,
             "attempt": int(payload.get("attempt") or 0),
             "ok": bool(payload.get("ok", payload.get("ok", True))),
@@ -470,7 +482,12 @@ def _build_git_committer(target_root: Path, ollama: Any) -> Any:
     )
 
 
-def _build_docker_watcher(runtime: ArchitectRuntime, patch_loop: PatchLoopService, ollama: Any) -> Any:
+def _build_docker_watcher(
+    runtime: ArchitectRuntime,
+    patch_loop: PatchLoopService,
+    ollama: Any,
+    event_hub: Any = None,
+) -> Any:
     cls = _module_symbol(_DOCKER_WATCHER, "DockerCrashWatcher")
     if cls is None:
         return None
@@ -486,7 +503,7 @@ def _build_docker_watcher(runtime: ArchitectRuntime, patch_loop: PatchLoopServic
         cls,
         [container, ollama, patch_loop],
         {
-            "event_hub": runtime.event_hub,
+            "event_hub": event_hub or runtime.event_hub,
         },
         label="DockerCrashWatcher",
     )
@@ -527,13 +544,13 @@ def _ensure_components(
     if git_committer is None:
         # Defensive retry with the canonical positional signature.
         git_committer = _instantiate(_GIT_COMMIT and _module_symbol(_GIT_COMMIT, "GitAutoCommitter"), (runtime.target_root, llm), {})
-    docker_watcher = _build_docker_watcher(runtime, patch_loop, llm)
+    docker_watcher = _build_docker_watcher(runtime, patch_loop, llm, event_hub=event_hub)
     if docker_watcher is None:
         # Defensive retry with the canonical positional signature.
         docker_watcher = _instantiate(
             _module_symbol(_DOCKER_WATCHER, "DockerCrashWatcher"),
             ("ioc-demo-target", llm, patch_loop),
-            {},
+            {"event_hub": event_hub},
         )
 
     components = BonusComponents(
@@ -1236,9 +1253,10 @@ def attach_bonus_routes(
 
         # Real patch loop (writes only after sanity checks pass; rollback on failure).
         original_generator = components.patch_loop.generator
-        components.patch_loop.generator = _EventEmittingGenerator(
+        emitting_generator = _EventEmittingGenerator(
             original_generator, components, intent
         )
+        components.patch_loop.generator = emitting_generator
         try:
             loop_result = components.patch_loop.run(intent, k=req.k, max_attempts=max_attempts)
         finally:
@@ -1273,9 +1291,14 @@ def attach_bonus_routes(
         additions = 0
         deletions = 0
         if proposal is not None:
-            diffs, combined, additions, deletions = _compute_patch_diffs(
-                proposal, components.runtime.target_root
-            )
+            if status == "COMMITTED" and emitting_generator.last_diffs is not None:
+                # The loop already wrote the patch to disk, so diffing now would
+                # compare new content to itself; use the pre-apply snapshot.
+                diffs, combined, additions, deletions = emitting_generator.last_diffs
+            else:
+                diffs, combined, additions, deletions = _compute_patch_diffs(
+                    proposal, components.runtime.target_root
+                )
 
         attempts = _attempt_dicts(loop_result.get("attempts"))
         rollback_verified = bool(loop_result.get("rollback_verified", False))
@@ -1297,6 +1320,7 @@ def attach_bonus_routes(
             "additions": additions,
             "deletions": deletions,
             "file_diffs": _file_diff_items(diffs),
+            "diffs": _file_diff_items(diffs),
             "commit": commit_result,
             "git_commit": commit_result,
             "commit_hash": (commit_result or {}).get("commit_hash", "") if commit_result else "",
@@ -1374,6 +1398,10 @@ def attach_bonus_routes(
             async for payload in _hub_payloads(components.event_hub, request):
                 if await request.is_disconnected():
                     return
+                if isinstance(payload, str) and payload.startswith(":"):
+                    # SSE keepalive comment: forward as-is, not as a patch_event.
+                    yield payload if payload.endswith("\n\n") else f"{payload}\n\n"
+                    continue
                 yield f"event: patch_event\ndata: {_to_sse_data(payload)}\n\n"
 
         return StreamingResponse(
@@ -1520,6 +1548,7 @@ class _EventEmittingGenerator:
         self._components = components
         self._intent = intent
         self._attempt = 0
+        self.last_diffs: tuple[list[Any], str, int, int] | None = None
 
     def generate(self, intent: str, *, k: int = 5, prior_feedback: str = "") -> Any:
         self._attempt += 1
@@ -1534,6 +1563,14 @@ class _EventEmittingGenerator:
             has_feedback=bool(prior_feedback.strip()),
         )
         proposal = self._inner.generate(intent, k=k, prior_feedback=prior_feedback)
+        try:
+            # Capture diffs before the loop applies the patch to disk.
+            self.last_diffs = _compute_patch_diffs(
+                proposal, self._components.runtime.target_root
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug("pre-apply diff capture failed: %s", exc)
+            self.last_diffs = None
         _emit(
             self._components,
             stage="generated",
